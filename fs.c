@@ -373,8 +373,10 @@ static uint
 bmap(struct inode *ip, uint bn)
 {
   uint addr, *a;
-  struct buf *bp;
+  uint first, second;
+  struct buf *bp, *bp2;
 
+  // Direct blocks
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0)
       ip->addrs[bn] = addr = balloc(ip->dev);
@@ -382,17 +384,56 @@ bmap(struct inode *ip, uint bn)
   }
   bn -= NDIRECT;
 
+  // Singly-indirect blocks
   if(bn < NINDIRECT){
+    
     // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT]) == 0)
       ip->addrs[NDIRECT] = addr = balloc(ip->dev);
+    
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
+    
     if((addr = a[bn]) == 0){
       a[bn] = addr = balloc(ip->dev);
       log_write(bp);
     }
     brelse(bp);
+    return addr;
+  }
+  bn -= NINDIRECT;
+
+  // Doubly-indirect blocks
+  if(bn < NDOUBLEINDIRECT){
+    first = bn / NINDIRECT;
+    second = bn % NINDIRECT;
+
+    // Allocate the first-level index block if necessary
+    if((addr = ip->addrs[NDIRECT+1]) == 0)
+       ip->addrs[NDIRECT+1] = addr = balloc(ip->dev);
+
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    // Allocate the second-level index block if necessary
+    if(a[first] == 0){
+      a[first] = balloc(ip->dev);
+      log_write(bp);
+    }
+
+    addr = a[first];
+    brelse(bp);
+
+    // Find or allocate the actual data block
+    bp2 = bread(ip->dev, addr);
+    a = (uint*)bp2->data;
+
+    if((addr = a[second]) == 0){
+	a[second] = addr = balloc(ip->dev);
+	log_write(bp2);
+    }
+
+    brelse(bp2);
     return addr;
   }
 
